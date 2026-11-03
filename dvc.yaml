@@ -2,13 +2,80 @@ stages:
   generate_data:
     cmd: uv run python src/generate_data.py
     deps:
-    - src/generate_data.py
+      - src/generate_data.py
+      - src/myproject/config.py
+    params:
+      - data
     outs:
-    - data/raw_data.csv
+      - data/raw_data.csv
   process_data:
     cmd: uv run python src/process_data.py
     deps:
-    - data/raw_data.csv
-    - src/process_data.py
+      - data/raw_data.csv
+      - src/process_data.py
+      - src/myproject/config.py
+    params:
+      - data
+    outs:
+      - data/train.csv
+      - data/val.csv
+      - data/test.csv
     metrics:
-    - output/metrics.txt
+      - output/metrics.txt
+  train:
+    cmd: uv run python -m myproject.training
+    deps:
+      - data/train.csv
+      - data/val.csv
+      - src/myproject/config.py
+      - src/myproject/data.py
+      - src/myproject/mlflow_utils.py
+      - src/myproject/models.py
+      - src/myproject/trainer.py
+      - src/myproject/training.py
+    params:
+      - model
+      - train
+    outs:
+      - output/model.pt
+    metrics:
+      - output/train_metrics.json
+    plots:
+      - output/history.json:
+          cache: false
+          x: epoch
+          y: val_loss
+  evaluate:
+    cmd: uv run python -m myproject.evaluate
+    deps:
+      - data/test.csv
+      - output/model.pt
+      - src/myproject/config.py
+      - src/myproject/data.py
+      - src/myproject/evaluate.py
+      - src/myproject/models.py
+      - src/myproject/trainer.py
+    params:
+      - data
+      - model
+      - train
+    metrics:
+      - output/test_metrics.json
+  profile:
+    cmd: uv run python -m myproject.profile
+    deps:
+      - data/val.csv
+      - output/model.pt
+      - src/myproject/config.py
+      - src/myproject/data.py
+      - src/myproject/models.py
+      - src/myproject/profile.py
+      - src/myproject/trainer.py
+    params:
+      - model
+      - profile
+      - train
+    outs:
+      - output/profile/trace.json
+    metrics:
+      - output/profile/summary.json

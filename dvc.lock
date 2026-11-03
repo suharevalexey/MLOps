@@ -5,26 +5,253 @@ stages:
     deps:
     - path: src/generate_data.py
       hash: md5
-      md5: 45d6da0eed3c8ad04f3d0213610e1d41
-      size: 378
+      md5: 9264f5bb798794388d1765f4b96866b9
+      size: 1092
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
+    params:
+      params.yaml:
+        data:
+          seed: 42
+          num_samples: 200
+          features: 2
+          raw_path: data/raw_data.csv
+          train_path: data/train.csv
+          val_path: data/val.csv
+          test_path: data/test.csv
+          test_size: 0.2
+          val_size: 0.2
+          split_seed: 42
     outs:
     - path: data/raw_data.csv
       hash: md5
-      md5: ae481a519909a72a041ff6478769bf57
-      size: 1298
+      md5: 677670e4f6564987debfb2419c83c348
+      size: 2581
   process_data:
     cmd: uv run python src/process_data.py
     deps:
     - path: data/raw_data.csv
       hash: md5
-      md5: ae481a519909a72a041ff6478769bf57
-      size: 1298
+      md5: 677670e4f6564987debfb2419c83c348
+      size: 2581
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
     - path: src/process_data.py
       hash: md5
-      md5: cd0cd488b156108d626d9e0d9d3fda33
-      size: 265
+      md5: 212ad32b6b5cdbb66868fc1b9e49abcd
+      size: 2253
+    params:
+      params.yaml:
+        data:
+          seed: 42
+          num_samples: 200
+          features: 2
+          raw_path: data/raw_data.csv
+          train_path: data/train.csv
+          val_path: data/val.csv
+          test_path: data/test.csv
+          test_size: 0.2
+          val_size: 0.2
+          split_seed: 42
     outs:
+    - path: data/test.csv
+      hash: md5
+      md5: 0cc5862dbbed09a4fd121657e941d1b2
+      size: 537
+    - path: data/train.csv
+      hash: md5
+      md5: ea31d51585674d8bf35bb0bce8496b49
+      size: 1557
+    - path: data/val.csv
+      hash: md5
+      md5: 4bb6ea7f19f14e505e4b177dad62db2c
+      size: 539
     - path: output/metrics.txt
       hash: md5
-      md5: 8d016d61974a348e3423f56a71ae2e8c
-      size: 19
+      md5: 085e994df0805873721fea977b68b7c6
+      size: 68
+  train:
+    cmd: uv run python -m myproject.training
+    deps:
+    - path: data/train.csv
+      hash: md5
+      md5: ea31d51585674d8bf35bb0bce8496b49
+      size: 1557
+    - path: data/val.csv
+      hash: md5
+      md5: 4bb6ea7f19f14e505e4b177dad62db2c
+      size: 539
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
+    - path: src/myproject/data.py
+      hash: md5
+      md5: 59793812556fed39c76f65f1297f438b
+      size: 1515
+    - path: src/myproject/mlflow_utils.py
+      hash: md5
+      md5: 3d8e5e8958c4e0ef81b7d3a77a553df5
+      size: 2955
+    - path: src/myproject/models.py
+      hash: md5
+      md5: 84824abf72eb6c3c2a3e3e88dda02444
+      size: 946
+    - path: src/myproject/trainer.py
+      hash: md5
+      md5: 8de702ec888f207f7e242cdbc66c6747
+      size: 4075
+    - path: src/myproject/training.py
+      hash: md5
+      md5: f46ed8456ae1a78adca6dffcdb934cc6
+      size: 6556
+    params:
+      params.yaml:
+        model:
+          in_features: 2
+          num_classes: 2
+          hidden_dim: 16
+        train:
+          lr: 0.02
+          epochs: 30
+          batch_size: 16
+          seed: 42
+          log_mlflow: true
+          experiment_name: myproject-dvc
+          run_name: dvc-training
+    outs:
+    - path: output/history.json
+      hash: md5
+      md5: 47ad6a90b026c5b601bd85cdced7dc4a
+      size: 4571
+    - path: output/model.pt
+      hash: md5
+      md5: 6cc64cef39b8afda70f5dd6eb1689340
+      size: 2633
+    - path: output/train_metrics.json
+      hash: md5
+      md5: d7a1468b7df9c3aa2f9191f925634d3e
+      size: 243
+  evaluate:
+    cmd: uv run python -m myproject.evaluate
+    deps:
+    - path: data/test.csv
+      hash: md5
+      md5: 0cc5862dbbed09a4fd121657e941d1b2
+      size: 537
+    - path: output/model.pt
+      hash: md5
+      md5: 6cc64cef39b8afda70f5dd6eb1689340
+      size: 2633
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
+    - path: src/myproject/data.py
+      hash: md5
+      md5: 59793812556fed39c76f65f1297f438b
+      size: 1515
+    - path: src/myproject/evaluate.py
+      hash: md5
+      md5: 3c176ee91d2f8ae9d115b93782fbaffb
+      size: 1830
+    - path: src/myproject/models.py
+      hash: md5
+      md5: 84824abf72eb6c3c2a3e3e88dda02444
+      size: 946
+    - path: src/myproject/trainer.py
+      hash: md5
+      md5: 8de702ec888f207f7e242cdbc66c6747
+      size: 4075
+    params:
+      params.yaml:
+        data:
+          seed: 42
+          num_samples: 200
+          features: 2
+          raw_path: data/raw_data.csv
+          train_path: data/train.csv
+          val_path: data/val.csv
+          test_path: data/test.csv
+          test_size: 0.2
+          val_size: 0.2
+          split_seed: 42
+        model:
+          in_features: 2
+          num_classes: 2
+          hidden_dim: 16
+        train:
+          lr: 0.02
+          epochs: 30
+          batch_size: 16
+          seed: 42
+          log_mlflow: true
+          experiment_name: myproject-dvc
+          run_name: dvc-training
+    outs:
+    - path: output/test_metrics.json
+      hash: md5
+      md5: 0ebe800eaeac33c32786ab3313ad46d5
+      size: 73
+  profile:
+    cmd: uv run python -m myproject.profile
+    deps:
+    - path: data/val.csv
+      hash: md5
+      md5: 4bb6ea7f19f14e505e4b177dad62db2c
+      size: 539
+    - path: output/model.pt
+      hash: md5
+      md5: 6cc64cef39b8afda70f5dd6eb1689340
+      size: 2633
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
+    - path: src/myproject/data.py
+      hash: md5
+      md5: 59793812556fed39c76f65f1297f438b
+      size: 1515
+    - path: src/myproject/models.py
+      hash: md5
+      md5: 84824abf72eb6c3c2a3e3e88dda02444
+      size: 946
+    - path: src/myproject/profile.py
+      hash: md5
+      md5: 0ca5d57dc113f27e7ad41cb7b194d2d7
+      size: 5565
+    - path: src/myproject/trainer.py
+      hash: md5
+      md5: 8de702ec888f207f7e242cdbc66c6747
+      size: 4075
+    params:
+      params.yaml:
+        model:
+          in_features: 2
+          num_classes: 2
+          hidden_dim: 16
+        profile:
+          warmup_steps: 1
+          active_steps: 3
+          debug: false
+        train:
+          lr: 0.02
+          epochs: 30
+          batch_size: 16
+          seed: 42
+          log_mlflow: true
+          experiment_name: myproject-dvc
+          run_name: dvc-training
+    outs:
+    - path: output/profile/summary.json
+      hash: md5
+      md5: 30501cde87917fa3dcb40c25406083fa
+      size: 1377
+    - path: output/profile/trace.json
+      hash: md5
+      md5: fc77cfc040f9fca109360b8782324774
+      size: 423880

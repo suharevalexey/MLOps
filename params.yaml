@@ -1,0 +1,30 @@
+data:
+  seed: 42
+  num_samples: 200
+  features: 2
+  raw_path: data/raw_data.csv
+  train_path: data/train.csv
+  val_path: data/val.csv
+  test_path: data/test.csv
+  test_size: 0.2
+  val_size: 0.2
+  split_seed: 42
+
+model:
+  in_features: 2
+  num_classes: 2
+  hidden_dim: 16
+
+train:
+  lr: 0.02
+  epochs: 30
+  batch_size: 16
+  seed: 42
+  log_mlflow: true
+  experiment_name: myproject-dvc
+  run_name: dvc-training
+
+profile:
+  warmup_steps: 1
+  active_steps: 3
+  debug: false

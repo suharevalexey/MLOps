@@ -17,7 +17,16 @@
 ├── src/
 │   ├── myproject/         # Исходный код проекта (ДЗ №1)
 │   │   ├── __init__.py
+│   │   ├── config.py      # Загрузка params.yaml
+│   │   ├── data.py        # Загрузка CSV и DataLoader
+│   │   ├── evaluate.py    # Оценка на test-выборке
 │   │   ├── main.py
+│   │   ├── mlflow_utils.py
+│   │   ├── models.py
+│   │   ├── profile.py     # Профилирование PyTorch Profiler
+│   │   ├── trainer.py
+│   │   ├── training.py    # DVC-стадия обучения
+│   │   ├── train_autolog.py
 │   │   └── train.py
 │   ├── generate_data.py   # Скрипт генерации синтетического датасета (ДЗ №3)
 │   └── process_data.py    # Скрипт обработки и подсчёта метрик (ДЗ №3)
@@ -31,6 +40,7 @@
 ├── .dvcignore
 ├── .gitignore
 ├── .python-version
+├── params.yaml            # Параметры данных, модели, обучения и профилирования
 ├── dvc.yaml               # Описание стадий пайплайна DVC
 ├── dvc.lock               # Зафиксированные контрольные суммы артефактов DVC
 ├── pyproject.toml         # Зависимости uv и настройки Ruff / ty
@@ -101,17 +111,20 @@ uv run dvc remote add -d mylocalremote ~/.dvc_local_storage
 ```
 
 ### 2. Пайплайн обработки (`dvc.yaml`)
-Пайплайн состоит из двух независимых стадий:
+Пайплайн состоит из двух стадий:
 
 1. **`generate_data`** (генерация данных):
    * **Команда:** `uv run python src/generate_data.py`
-   * **Зависимости (`deps`):** `src/generate_data.py`
+   * **Зависимости (`deps`):** `src/generate_data.py`, `src/myproject/config.py`
+   * **Параметры:** `data` из `params.yaml` (seed, размер, число признаков)
    * **Выход (`outs`):** `data/raw_data.csv` (файл данных версионируется DVC и автоматически внесён в `.gitignore`).
 
 2. **`process_data`** (обработка и валидация):
    * **Команда:** `uv run python src/process_data.py`
-   * **Зависимости (`deps`):** `src/process_data.py`, `data/raw_data.csv`
-   * **Метрики (`metrics`):** `output/metrics.txt` (сохраняет результат подсчёта обработанных строк).
+   * **Зависимости (`deps`):** `src/process_data.py`, `src/myproject/config.py`, `data/raw_data.csv`
+   * **Параметры:** `data` из `params.yaml`
+   * **Выходы (`outs`):** `data/train.csv`, `data/val.csv`, `data/test.csv`
+   * **Метрики (`metrics`):** `output/metrics.txt` (число строк в каждом split).
 
 ### 3. Воспроизведение и синхронизация
 
@@ -199,3 +212,83 @@ uv run python src/myproject/train_autolog.py
 * Проведено сравнение прогонов с разными гиперпараметрами (`learning_rate`) через инструмент **Compare**:
   * Таблица различий гиперпараметров.
   * Совмещённые графики изменения `train_loss` по эпохам.
+
+---
+
+## Домашнее задание №6. DVC Experiments и профилирование PyTorch
+
+В рамках задания DVC-пайплайн расширен стадиями обучения, оценки и профилирования, а эксперименты с гиперпараметрами проводятся через `dvc exp run` с логированием в MLflow.
+
+### 1. Параметры и стадии
+
+Все параметры вынесены в `params.yaml`:
+* `data` — seed, число объектов, признаки, размеры split-ов и пути к CSV;
+* `model` — число признаков, классов и размер скрытого слоя;
+* `train` — learning rate, число эпох, batch size, seed и настройки MLflow;
+* `profile` — число warmup/active шагов и режим отладки.
+
+В `dvc.yaml` добавлены стадии:
+* **`train`** — обучение по `data/train.csv`, выбор лучшей модели по `val_accuracy`, сохранение `output/model.pt`, метрик и истории обучения;
+* **`evaluate`** — проверка сохранённого checkpoint на отложенной `data/test.csv`;
+* **`profile`** — профилирование `torch.profiler` с экспортом Chrome trace.
+
+### 2. Логирование в MLflow
+
+Стадия `train` логирует в эксперимент `myproject-dvc`:
+* параметры (`learning_rate`, `epochs`, `batch_size`, `hidden_dim`, `seed`, размеры выборок);
+* метрики по эпохам (`train_loss`, `val_loss`, `val_accuracy`);
+* итоговые метрики лучшей эпохи;
+* теги с Git-коммитом и MD5 train/val-файлов;
+* checkpoint, метрики, историю и PyTorch-модель.
+
+По умолчанию используется сервер `http://127.0.0.1:5000` (как в ДЗ №5). Если сервер недоступен, обучение продолжается без логирования — это позволяет запускать `dvc repro` без MLflow.
+
+### 3. DVC Experiments
+
+```powershell
+# Запуск эксперимента с изменением гиперпараметров
+uv run dvc exp run -n exp-lr002-ep30-h16 -S train.lr=0.02 -S train.epochs=30 -S model.hidden_dim=16
+
+# Просмотр и сравнение экспериментов
+uv run dvc exp show --no-pager
+uv run dvc exp apply exp-lr002-ep30-h16
+uv run dvc metrics show
+uv run dvc plots show
+```
+
+Проведены три эксперимента:
+
+| Эксперимент | lr | epochs | hidden_dim | best_val_accuracy | test_accuracy |
+|---|---:|---:|---:|---:|---:|
+| `exp-lr0005-ep20-h32` | 0.005 | 20 | 32 | 0.900 | 0.925 |
+| `exp-lr002-ep30-h16` | 0.020 | 30 | 16 | **1.000** | **0.975** |
+| `exp-lr001-ep15-h64` | 0.010 | 15 | 64 | 0.950 | 0.925 |
+
+Лучшим по validation accuracy выбран `exp-lr002-ep30-h16`, его параметры применены к рабочему workspace. Test-метрика использовалась только для итоговой проверки, не для выбора гиперпараметров.
+
+### 4. Профилирование
+
+Стадия `profile` использует `torch.profiler.profile` с:
+* `record_shapes=True` и `profile_memory=True`;
+* расписанием `warmup`/`active` шагов;
+* экспортом Chrome trace в `output/profile/trace.json` (открывается в Chrome Tracing или Perfetto);
+* контролем норм градиентов и флагом `non_finite_gradients`;
+* опциональным `torch.autograd.set_detect_anomaly(True)` в debug-режиме;
+* замером RSS процесса через `psutil` и сводкой топ CPU-операторов.
+
+Запуск:
+
+```powershell
+uv run python -m myproject.profile
+uv run python -m myproject.profile --debug --steps 5
+```
+
+Сводка профилирования сохраняется в `output/profile/summary.json`. Для лучшей модели получено: `ms_per_active_step ≈ 1.37`, `peak_rss_mb ≈ 282`, `max_gradient_norm ≈ 5.12`, `non_finite_gradients = false`.
+
+### 5. Воспроизведение
+
+```powershell
+uv run dvc repro
+uv run dvc status
+uv run dvc metrics show
+```
