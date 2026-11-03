@@ -15,6 +15,9 @@ wheels/
 *.ckpt
 *.pt
 data/
+models/*
+checkpoints/
 mlruns/
+dvc_plots/
 *.coverage
 mlflow.db

@@ -51,6 +51,28 @@ class Trainer:
 
         return history
 
+    def evaluate(
+        self,
+        dataloader: DataLoader[tuple[torch.Tensor, torch.Tensor]],
+    ) -> dict[str, float]:
+        """Evaluate loss and accuracy without updating model weights."""
+        self.model.eval()
+        total_loss = 0.0
+        correct = 0
+        count = 0
+        with torch.no_grad():
+            for x, y in dataloader:
+                output = self.model(x)
+                loss = self.criterion(output, y)
+                total_loss += float(loss.item()) * len(x)
+                predictions = output.argmax(dim=1)
+                correct += int((predictions == y).sum().item())
+                count += len(x)
+        return {
+            "loss": total_loss / max(count, 1),
+            "accuracy": correct / max(count, 1),
+        }
+
     def train_epoch_with_checks(
         self, dataloader: DataLoader[tuple[torch.Tensor, torch.Tensor]]
     ) -> tuple[float, float]:
