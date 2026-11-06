@@ -12,6 +12,7 @@
 │   └── raw_data.csv
 ├── mlruns/                # Artifact Store MLflow (артефакты моделей, игнорируются Git)
 ├── mlflow.db              # Backend Store MLflow (база SQLite, игнорируется Git)
+├── models/                # ONNX-модель и metadata (DVC, игнорируются Git)
 ├── output/                # Результаты работы пайплайна
 │   └── metrics.txt        # Метрики пайплайна
 ├── src/
@@ -23,7 +24,9 @@
 │   │   ├── main.py
 │   │   ├── mlflow_utils.py
 │   │   ├── models.py
+│   │   ├── onnx_export.py  # Экспорт и проверка ONNX
 │   │   ├── profile.py     # Профилирование PyTorch Profiler
+│   │   ├── registry.py    # MLflow Model Registry и aliases
 │   │   ├── trainer.py
 │   │   ├── training.py    # DVC-стадия обучения
 │   │   ├── train_autolog.py
@@ -290,5 +293,61 @@ uv run python -m myproject.profile --debug --steps 5
 ```powershell
 uv run dvc repro
 uv run dvc status
+uv run dvc metrics show
+```
+
+---
+
+## Домашнее задание №7. MLflow Model Registry и ONNX
+
+В рамках задания лучшие модели из MLflow зарегистрированы в Model Registry с версиями и aliases, а выбранная модель экспортирована в ONNX и проверена на численную эквивалентность.
+
+### 1. Регистрация моделей
+
+Скрипт `myproject.registry`:
+* берёт завершённые (`FINISHED`) runs эксперимента `myproject-dvc`;
+* сортирует их по `best_val_accuracy`, при равенстве — по `best_val_loss`;
+* исключает дубли конфигураций (одинаковые гиперпараметры и MD5 train/val);
+* регистрирует две лучшие модели под именем `myproject-classifier`;
+* назначает aliases: `champion` — лучшей модели, `challenger` — второй;
+* проставляет версии теги: `source_run_id`, `git_commit`, `val_accuracy`, `val_loss`, `train_data_md5`, `val_data_md5`, а также описание версии;
+* повторный запуск идемпотентен: существующие версии для тех же runs переиспользуются.
+
+```powershell
+uv run python -m myproject.registry
+```
+
+Результат регистрации:
+
+| Версия | Run | lr / epochs / hidden | val_accuracy | Alias |
+|---:|---|---|---:|---|
+| 1 | `2f85697d644045a1b2c889808e28fa7f` | 0.02 / 30 / 16 | 1.000 | `champion` |
+| 2 | `ae666daedd8240cbae496d3139f30286` | 0.01 / 20 / 32 | 0.975 | `challenger` |
+
+### 2. Экспорт в ONNX
+
+`myproject.onnx_export` умеет экспортировать модель двумя способами:
+* из локального checkpoint (`output/model.pt`) — стадия DVC `export`;
+* из MLflow Model Registry по alias, например `models:/myproject-classifier@champion`.
+
+Экспорт выполняется с динамической размерностью batch, opset 18. После экспорта:
+* модель проверяется `onnx.checker.check_model`;
+* выходы PyTorch и ONNX Runtime сравниваются на батчах 1, 4 и 32;
+* в `models/metadata.json` записываются признаки, классы, размеры входов/выходов, лучшая эпоха и метрики;
+* в `output/export_metrics.json` — `max_abs_diff`, размер файла и параметры проверки.
+
+```powershell
+uv run dvc repro export
+uv run python -m myproject.onnx_export --model-uri "models:/myproject-classifier@champion"
+uv run netron models/model.onnx
+```
+
+Для выбранной модели получено: `input` — `[batch_size, 2]`, `logits` — `[batch_size, 2]`, `max_abs_diff = 9.5367431640625e-07`, размер ONNX — 900 байт. Проверка экспорта непосредственно из Registry по alias `champion` дала тот же результат.
+
+### 3. Воспроизведение
+
+```powershell
+uv run dvc repro export
+uv run python -m myproject.registry
 uv run dvc metrics show
 ```

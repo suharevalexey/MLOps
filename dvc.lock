@@ -255,3 +255,45 @@ stages:
       hash: md5
       md5: fc77cfc040f9fca109360b8782324774
       size: 423880
+  export:
+    cmd: uv run python -m myproject.onnx_export
+    deps:
+    - path: output/model.pt
+      hash: md5
+      md5: 6cc64cef39b8afda70f5dd6eb1689340
+      size: 2633
+    - path: output/train_metrics.json
+      hash: md5
+      md5: d7a1468b7df9c3aa2f9191f925634d3e
+      size: 243
+    - path: src/myproject/config.py
+      hash: md5
+      md5: eeb563e566cee756389aead7d3e95c68
+      size: 530
+    - path: src/myproject/models.py
+      hash: md5
+      md5: 84824abf72eb6c3c2a3e3e88dda02444
+      size: 946
+    - path: src/myproject/onnx_export.py
+      hash: md5
+      md5: e219ecfaf4f75cfc2113cbd5dfc397ec
+      size: 7019
+    params:
+      params.yaml:
+        model:
+          in_features: 2
+          num_classes: 2
+          hidden_dim: 16
+    outs:
+    - path: models/metadata.json
+      hash: md5
+      md5: 051ea094deac945def84543e1b6a851e
+      size: 714
+    - path: models/model.onnx
+      hash: md5
+      md5: ce8df00c5a33aac02d1d9b52951e5443
+      size: 900
+    - path: output/export_metrics.json
+      hash: md5
+      md5: 817a0e511ce17f2c8861edcf383701c7
+      size: 458

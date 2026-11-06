@@ -16,6 +16,7 @@ wheels/
 *.pt
 data/
 models/*
+!models/.gitignore
 checkpoints/
 mlruns/
 dvc_plots/
