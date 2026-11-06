@@ -79,3 +79,18 @@ stages:
       - output/profile/trace.json
     metrics:
       - output/profile/summary.json
+  export:
+    cmd: uv run python -m myproject.onnx_export
+    deps:
+      - output/model.pt
+      - output/train_metrics.json
+      - src/myproject/config.py
+      - src/myproject/models.py
+      - src/myproject/onnx_export.py
+    params:
+      - model
+    outs:
+      - models/model.onnx
+      - models/metadata.json
+    metrics:
+      - output/export_metrics.json
