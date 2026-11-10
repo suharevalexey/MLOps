@@ -10,6 +10,8 @@
 ├── .dvc/                  # Конфигурация и метаданные DVC
 ├── data/                  # Данные (хранятся в DVC, игнорируются Git)
 │   └── raw_data.csv
+├── examples/
+│   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
 ├── mlruns/                # Artifact Store MLflow (артефакты моделей, игнорируются Git)
 ├── mlflow.db              # Backend Store MLflow (база SQLite, игнорируется Git)
 ├── models/                # ONNX-модель и metadata (DVC, игнорируются Git)
@@ -298,6 +300,8 @@ uv run dvc metrics show
 
 ---
 
+---
+
 ## Домашнее задание №7. MLflow Model Registry и ONNX
 
 В рамках задания лучшие модели из MLflow зарегистрированы в Model Registry с версиями и aliases, а выбранная модель экспортирована в ONNX и проверена на численную эквивалентность.
@@ -351,3 +355,69 @@ uv run dvc repro export
 uv run python -m myproject.registry
 uv run dvc metrics show
 ```
+
+---
+
+## Домашнее задание №8. Docker: базовые практики
+
+В рамках задания создано минимальное Flask-приложение и собран Docker-образ с соблюдением базовых практик контейнеризации.
+
+### 1. Приложение
+
+Пример находится в `examples/flask_app/`. Эндпоинты:
+* `GET /` — приветствие и имя контейнера;
+* `GET /health` — healthcheck;
+* `POST /echo` — возвращает переданный JSON;
+* `POST /write` и `GET /read` — запись и чтение файла в `/data` для проверки volume.
+
+### 2. Dockerfile
+
+* базовый образ `python:3.12.16-slim` с зафиксированной версией;
+* зависимости ставятся из `requirements.txt` (`flask==3.1.3`);
+* приложение запускается от непривилегированного пользователя `app`;
+* есть `.dockerignore` и `HEALTHCHECK`;
+* `EXPOSE 8000`, запуск через `CMD ["python", "app.py"]`.
+
+### 3. Сборка и запуск
+
+```powershell
+docker build -t myproject-flask:local examples/flask_app
+docker run --rm -p 8000:8000 --name flask-demo myproject-flask:local
+
+Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod http://127.0.0.1:8000/echo -Method Post `
+    -ContentType application/json -Body '{"message":"hello"}'
+```
+
+Проверка логов, входа в контейнер и очистки:
+
+```powershell
+docker logs flask-demo
+docker exec -it flask-demo sh
+docker rm -f flask-demo
+docker system prune
+```
+
+### 4. Тома
+
+Именованный volume:
+
+```powershell
+docker volume create flask-data
+docker run --rm -p 8000:8000 -v flask-data:/data --name flask-demo myproject-flask:local
+Invoke-RestMethod http://127.0.0.1:8000/write -Method Post `
+    -ContentType application/json -Body '{"message":"persisted"}'
+docker rm -f flask-demo
+docker run --rm -p 8000:8000 -v flask-data:/data --name flask-demo myproject-flask:local
+Invoke-RestMethod http://127.0.0.1:8000/read
+```
+
+Bind mount исходников для разработки:
+
+```powershell
+docker run --rm -p 8000:8000 `
+    -v "${PWD}/examples/flask_app:/app" `
+    myproject-flask:local
+```
+
+Проверено: образ собирается, `/health` возвращает `200`, приложение работает от пользователя `app` (`uid=999`), а запись в `/data` сохраняется после пересоздания контейнера с тем же именованным volume.
