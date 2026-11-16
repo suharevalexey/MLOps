@@ -1,0 +1,17 @@
+.git
+.dvc
+.venv
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+data/
+mlruns/
+mlflow.db
+output/
+dvc_plots/
+tests/
+examples/
+checkpoints/
