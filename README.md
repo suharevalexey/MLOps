@@ -10,6 +10,8 @@
 ├── .dvc/                  # Конфигурация и метаданные DVC
 ├── data/                  # Данные (хранятся в DVC, игнорируются Git)
 │   └── raw_data.csv
+├── docker/
+│   └── requirements-serve.txt  # Минимальные зависимости serving-образа
 ├── examples/
 │   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
 ├── mlruns/                # Artifact Store MLflow (артефакты моделей, игнорируются Git)
@@ -21,6 +23,7 @@
 │   ├── myproject/         # Исходный код проекта (ДЗ №1)
 │   │   ├── __init__.py
 │   │   ├── config.py      # Загрузка params.yaml
+│   │   ├── container_train.py  # Обучение и ONNX внутри training-контейнера
 │   │   ├── data.py        # Загрузка CSV и DataLoader
 │   │   ├── evaluate.py    # Оценка на test-выборке
 │   │   ├── main.py
@@ -29,6 +32,7 @@
 │   │   ├── onnx_export.py  # Экспорт и проверка ONNX
 │   │   ├── profile.py     # Профилирование PyTorch Profiler
 │   │   ├── registry.py    # MLflow Model Registry и aliases
+│   │   ├── serve.py       # FastAPI-инференс по ONNX
 │   │   ├── trainer.py
 │   │   ├── training.py    # DVC-стадия обучения
 │   │   ├── train_autolog.py
@@ -38,13 +42,20 @@
 ├── tests/                 # Пирамида тестов (Unit, Property, Smoke, Overfit, E2E)
 │   ├── conftest.py
 │   ├── test_block.py
+│   ├── test_container_train.py
 │   ├── test_dataloader.py
 │   ├── test_e2e.py
 │   ├── test_model.py
+│   ├── test_onnx_export.py
+│   ├── test_registry.py
+│   ├── test_serve.py
 │   └── test_train.py
+├── .dockerignore
 ├── .dvcignore
 ├── .gitignore
 ├── .python-version
+├── Dockerfile.serve       # Inference-образ (FastAPI + ONNX Runtime)
+├── Dockerfile.train       # Training-образ (PyTorch, uv)
 ├── params.yaml            # Параметры данных, модели, обучения и профилирования
 ├── dvc.yaml               # Описание стадий пайплайна DVC
 ├── dvc.lock               # Зафиксированные контрольные суммы артефактов DVC
@@ -421,3 +432,80 @@ docker run --rm -p 8000:8000 `
 ```
 
 Проверено: образ собирается, `/health` возвращает `200`, приложение работает от пользователя `app` (`uid=999`), а запись в `/data` сохраняется после пересоздания контейнера с тем же именованным volume.
+
+---
+
+## Домашнее задание №10. Docker для ML: training/serving и GPU
+
+В рамках задания собраны два образа: training-контейнер обучает модель и сохраняет ONNX в volume, а serving-контейнер отдаёт HTTP-инференс без PyTorch.
+
+### 1. Training-контейнер
+
+`Dockerfile.train`:
+* базовый образ `python:3.13.1-slim`;
+* установка зависимостей через `uv sync --locked --no-dev`;
+* запуск от пользователя `app`;
+* результат записывается в `/models`.
+
+`myproject.container_train`:
+* генерирует синтетический датасет и делит его на train/val;
+* обучает `SimpleClassifier`, сохраняя лучшую модель по validation accuracy;
+* экспортирует ONNX и проверяет совпадение с PyTorch через ONNX Runtime;
+* пишет `model.onnx`, `model.pt`, `metadata.json` и `metrics.json`;
+* при заданном `MLFLOW_TRACKING_URI` логирует run в MLflow (иначе работает без MLflow).
+
+```powershell
+docker build -f Dockerfile.train -t myproject-train:local .
+docker volume create myproject-models
+docker run --rm -v myproject-models:/models myproject-train:local
+```
+
+Результат запуска: `val_accuracy = 0.9875`, `val_loss = 0.05794`, `max_abs_diff = 1.9e-06`, размер ONNX — 1990 байт.
+
+### 2. Serving-контейнер
+
+`Dockerfile.serve`:
+* базовый образ `python:3.12.16-slim`;
+* минимальные зависимости из `docker/requirements-serve.txt`: FastAPI, Uvicorn, ONNX Runtime, NumPy;
+* PyTorch и MLflow в образ не попадают;
+* модель монтируется из volume, а не копируется в образ;
+* запуск от пользователя `app`.
+
+```powershell
+docker build -f Dockerfile.serve -t myproject-serve:local .
+docker run -d --rm -p 8000:8000 -v myproject-models:/models:ro --name myproject-serve myproject-serve:local
+```
+
+Эндпоинты:
+* `GET /health` — статус, путь к модели, версия и ожидаемое число признаков;
+* `POST /predict` — JSON `{"features": [...]}`, возвращает класс и вероятности.
+
+```powershell
+$body = @{features=@(0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8)} | ConvertTo-Json -Compress
+Invoke-WebRequest http://127.0.0.1:8000/health -UseBasicParsing
+Invoke-WebRequest http://127.0.0.1:8000/predict -Method Post `
+    -ContentType 'application/json' -Body $body -UseBasicParsing
+```
+
+Проверено: `/health` возвращает `200`, `/predict` возвращает класс и вероятности, `torch` в serving-образе отсутствует. При `API_KEY=secret` запрос без заголовка `X-API-Key` получает `401`, с корректным заголовком — `200`. Заголовок `X-Model-Version` берётся из `MODEL_VERSION` или `metadata.json`.
+
+### 3. GPU
+
+Linux-сборка PyTorch в образе поддерживает CUDA. Проверка:
+
+```powershell
+docker run --rm --gpus all --entrypoint python myproject-train:local `
+    -c "import torch; print(torch.cuda.is_available())"
+```
+
+В контейнере определяется `NVIDIA GeForce RTX 3060 Laptop GPU`. Обучение на GPU:
+
+```powershell
+docker run --rm --gpus all -v myproject-models:/models myproject-train:local `
+    python -m myproject.container_train --output-dir /models `
+    --device cuda --no-mlflow
+```
+
+### 4. Volume и обновление модели
+
+Модель хранится в именованном volume `myproject-models`, поэтому обновление модели не требует пересборки serving-образа: достаточно перезапустить training-контейнер и пересоздать serving-контейнер (или перезапустить Deployment в Kubernetes).
