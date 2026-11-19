@@ -8,6 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+.env
 
 # ML artifacts — track with Git LFS or DVC instead
 *.pth
