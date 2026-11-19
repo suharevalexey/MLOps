@@ -11,6 +11,7 @@
 ├── data/                  # Данные (хранятся в DVC, игнорируются Git)
 │   └── raw_data.csv
 ├── docker/
+│   ├── requirements-mlflow.txt
 │   └── requirements-serve.txt  # Минимальные зависимости serving-образа
 ├── examples/
 │   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
@@ -51,11 +52,15 @@
 │   ├── test_serve.py
 │   └── test_train.py
 ├── .dockerignore
+├── .env.example
 ├── .dvcignore
 ├── .gitignore
 ├── .python-version
 ├── Dockerfile.serve       # Inference-образ (FastAPI + ONNX Runtime)
 ├── Dockerfile.train       # Training-образ (PyTorch, uv)
+├── Dockerfile.mlflow      # MLflow Tracking Server
+├── compose.yaml           # MLflow + обучение + inference
+├── compose.dev.yaml       # Overlay с autoreload для inference
 ├── params.yaml            # Параметры данных, модели, обучения и профилирования
 ├── dvc.yaml               # Описание стадий пайплайна DVC
 ├── dvc.lock               # Зафиксированные контрольные суммы артефактов DVC
@@ -432,6 +437,62 @@ docker run --rm -p 8000:8000 `
 ```
 
 Проверено: образ собирается, `/health` возвращает `200`, приложение работает от пользователя `app` (`uid=999`), а запись в `/data` сохраняется после пересоздания контейнера с тем же именованным volume.
+
+---
+
+## Домашнее задание №9. Docker Compose
+
+### 1. Сервисы
+
+`compose.yaml` поднимает три сервиса:
+
+* **`mlflow`** — собирается из `Dockerfile.mlflow`, использует SQLite в volume `/mlflow/mlflow.db`, хранит артефакты в `/mlflow/artifacts` через `--serve-artifacts`, UI доступен на `http://localhost:5001`;
+* **`train`** — собирается из `Dockerfile.train`, ждёт `mlflow` в состоянии `healthy`, логирует обучение в `http://mlflow:5000` в эксперимент `myproject-compose` и сохраняет модель в volume `models`;
+* **`inference`** — собирается из `Dockerfile.serve`, стартует только после успешного завершения `train` (`service_completed_successfully`), читает модель из `models` в режиме read-only и публикует API на порту `8000`.
+
+Именованные volumes: `models` (модель и metadata) и `mlflow-data` (SQLite и артефакты MLflow).
+
+### 2. Запуск
+
+```powershell
+docker compose build
+docker compose up -d
+docker compose ps -a
+docker compose logs train
+
+Invoke-RestMethod http://127.0.0.1:8000/health
+$body = @{features=@(0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8)} | ConvertTo-Json -Compress
+Invoke-RestMethod http://127.0.0.1:8000/predict -Method Post `
+    -ContentType 'application/json' -Body $body
+```
+
+MLflow UI доступен на `http://localhost:5001`. В эксперименте `myproject-compose` появляется run с метриками обучения и артефактами `onnx`, `metadata`, `metrics`.
+
+Проверено: `mlflow` — healthy, `train` завершился с кодом `0`, `inference` — healthy; `/health` возвращает `200`, `/predict` возвращает класс и вероятности. Остановка без удаления данных:
+
+```powershell
+docker compose down
+```
+
+Удаление volumes: `docker compose down -v`.
+
+### 3. Dev-overlay с autoreload
+
+```powershell
+docker compose -f compose.yaml -f compose.dev.yaml up -d --no-deps inference
+```
+
+Overlay монтирует `src/myproject/serve.py` в контейнер и запускает Uvicorn с `--reload` (используется `watchfiles`). После изменения `serve.py` сервис перезапускает приложение без пересборки образа.
+
+### 4. API-ключ через `.env`
+
+```powershell
+Copy-Item .env.example .env
+# отредактируйте API_KEY в .env
+docker compose up -d
+```
+
+Файл `.env` добавлен в `.gitignore`. При заданном `API_KEY` запрос к `/predict` без заголовка `X-API-Key` возвращает `401`, с корректным ключом — `200`.
 
 ---
 
