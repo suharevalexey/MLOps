@@ -15,6 +15,9 @@
 │   └── requirements-serve.txt  # Минимальные зависимости serving-образа
 ├── examples/
 │   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
+├── k8s/
+│   ├── kind-config.yaml   # Cluster kind с пробросом NodePort 30080
+│   └── hw11/              # namespace, Deployment и Service для ДЗ №11
 ├── mlruns/                # Artifact Store MLflow (артефакты моделей, игнорируются Git)
 ├── mlflow.db              # Backend Store MLflow (база SQLite, игнорируется Git)
 ├── models/                # ONNX-модель и metadata (DVC, игнорируются Git)
@@ -570,3 +573,58 @@ docker run --rm --gpus all -v myproject-models:/models myproject-train:local `
 ### 4. Volume и обновление модели
 
 Модель хранится в именованном volume `myproject-models`, поэтому обновление модели не требует пересборки serving-образа: достаточно перезапустить training-контейнер и пересоздать serving-контейнер (или перезапустить Deployment в Kubernetes).
+
+---
+
+## Домашнее задание №11. Kubernetes в kind
+
+### 1. Образы v1 и v2
+
+`Dockerfile.serve` поддерживает build-аргумент `MODEL_DIR`: по умолчанию копируется пустой каталог `docker/no-model`, а для Kubernetes собираются образы с конкретной версией модели.
+
+```powershell
+uv run python -m myproject.container_train --output-dir models/v1 `
+    --epochs 5 --hidden-dim 16 --model-version v1 --no-mlflow
+uv run python -m myproject.container_train --output-dir models/v2 `
+    --epochs 10 --hidden-dim 32 --seed 7 --model-version v2 --no-mlflow
+
+docker build -f Dockerfile.serve --build-arg MODEL_DIR=models/v1 -t mlops-inference:v1 .
+docker build -f Dockerfile.serve --build-arg MODEL_DIR=models/v2 -t mlops-inference:v2 .
+```
+
+### 2. Кластер kind и манифесты
+
+```powershell
+kind create cluster --name mlops-lab --config k8s/kind-config.yaml
+kind load docker-image mlops-inference:v1 mlops-inference:v2 --name mlops-lab
+
+kubectl apply -f k8s/hw11/namespace.yaml
+kubectl apply -f k8s/hw11/deployment.yaml -f k8s/hw11/service.yaml
+kubectl -n mlops-hw11 rollout status deployment/classifier
+```
+
+`k8s/hw11/deployment.yaml` создаёт 3 реплики с readiness/liveness-пробами, rolling-стратегией `maxUnavailable: 0` и `maxSurge: 1`. `runAsNonRoot` дополнен числовыми `runAsUser: 999` и `runAsGroup: 999`, потому что в образе пользователь задан именем `app`, а Kubernetes не может проверить нечислового пользователя при `runAsNonRoot`.
+
+`k8s/hw11/service.yaml` публикует сервис через NodePort `30080`; в `k8s/kind-config.yaml` этот порт проброшен с контейнера kind на хост.
+
+### 3. Проверка и обновление
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:30080/health -UseBasicParsing
+$body = @{features=@(0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8)} | ConvertTo-Json -Compress
+Invoke-WebRequest http://127.0.0.1:30080/predict -Method Post `
+    -ContentType 'application/json' -Body $body -UseBasicParsing
+
+kubectl -n mlops-hw11 set image deployment/classifier classifier=mlops-inference:v2
+kubectl -n mlops-hw11 rollout status deployment/classifier
+kubectl -n mlops-hw11 rollout undo deployment/classifier
+kubectl -n mlops-hw11 rollout history deployment/classifier
+```
+
+Проверено: до обновления заголовок `X-Model-Version` равен `v1`, после `set image` — `v2`, после `rollout undo` — снова `v1`. Масштабирование `kubectl scale deployment/classifier --replicas=5` создаёт 5 Pod, удаление Pod приводит к автоматическому созданию нового.
+
+Очистка локального кластера:
+
+```powershell
+kind delete cluster --name mlops-lab
+```
