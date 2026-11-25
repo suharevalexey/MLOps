@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: classifier-config
+  namespace: mlops-hw12
+data:
+  MODEL_PATH: /models/model.onnx
+  MODEL_METADATA_PATH: /models/metadata.json
+  MODEL_VERSION: v2-config
