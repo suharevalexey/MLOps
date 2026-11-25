@@ -17,7 +17,8 @@
 │   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
 ├── k8s/
 │   ├── kind-config.yaml   # Cluster kind с пробросом NodePort 30080
-│   └── hw11/              # namespace, Deployment и Service для ДЗ №11
+│   ├── hw11/              # namespace, Deployment и Service для ДЗ №11
+│   └── hw12/              # ConfigMap, Secret, PVC, quota для ДЗ №12
 ├── mlruns/                # Artifact Store MLflow (артефакты моделей, игнорируются Git)
 ├── mlflow.db              # Backend Store MLflow (база SQLite, игнорируется Git)
 ├── models/                # ONNX-модель и metadata (DVC, игнорируются Git)
@@ -628,3 +629,56 @@ kubectl -n mlops-hw11 rollout history deployment/classifier
 ```powershell
 kind delete cluster --name mlops-lab
 ```
+
+---
+
+## Домашнее задание №12. Kubernetes: ConfigMap, Secret, PVC и квоты
+
+### 1. Ресурсы
+
+В `k8s/hw12/` добавлены:
+* `namespace.yaml` — namespace `mlops-hw12`;
+* `configmap.yaml` — `MODEL_PATH`, `MODEL_METADATA_PATH`, `MODEL_VERSION`;
+* `secret.yaml` — `API_KEY` (учебное значение `change-me`);
+* `pvc.yaml` — PVC `classifier-models`, 1Gi, `ReadWriteOnce`, StorageClass `standard`;
+* `deployment.yaml` — 2 реплики, initContainer `seed-model` копирует `model.onnx` и `metadata.json` из образа `mlops-inference:v2` в PVC (только если файлов ещё нет), основной контейнер `mlops-inference:base` читает PVC только для чтения, получает настройки из ConfigMap и ключ из Secret;
+* `service.yaml` — ClusterIP;
+* `quota.yaml` — ResourceQuota (`pods: 3`, лимиты CPU/памяти, PVC) и LimitRange.
+
+### 2. Запуск
+
+```powershell
+docker build -f Dockerfile.serve --build-arg MODEL_DIR=docker/no-model -t mlops-inference:base .
+kind load docker-image mlops-inference:base --name mlops-lab
+
+kubectl apply -f k8s/hw12/namespace.yaml
+kubectl apply -f k8s/hw12/configmap.yaml -f k8s/hw12/secret.yaml `
+    -f k8s/hw12/pvc.yaml -f k8s/hw12/quota.yaml
+kubectl apply -f k8s/hw12/deployment.yaml -f k8s/hw12/service.yaml
+kubectl -n mlops-hw12 rollout status deployment/classifier
+kubectl -n mlops-hw12 get pods,pvc,svc,quota,limitrange
+```
+
+Для проверки API используется port-forward:
+
+```powershell
+kubectl -n mlops-hw12 port-forward svc/classifier 18082:80
+
+Invoke-WebRequest http://127.0.0.1:18082/health -UseBasicParsing
+$body = @{features=@(0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8)} | ConvertTo-Json -Compress
+Invoke-WebRequest http://127.0.0.1:18082/predict -Method Post `
+    -ContentType 'application/json' -Body $body -UseBasicParsing
+```
+
+### 3. Результаты проверки
+
+* PVC перешёл в `Bound`, initContainer скопировал модель;
+* `/health` возвращает `model_version = v2-config`, заголовок `X-Model-Version` также равен `v2-config`;
+* `/predict` без `X-API-Key` возвращает `401`, с ключом `change-me` — `200`;
+* после удаления Pod и создания нового SHA-256 `/models/model.onnx` не меняется: `c0fd12c8a513d40d6df2be22952696b89618a3f661c43dbfdceacb5759bd6407`;
+* изменение ConfigMap (`MODEL_VERSION=v2-config-updated`) и `kubectl rollout restart deployment/classifier` меняют `X-Model-Version` на `v2-config-updated`; без рестарта новое значение не подхватывается;
+* при `kubectl scale deployment/classifier --replicas=4` создаётся только 3 Pod, а ReplicaSet получает событие `FailedCreate: exceeded quota: classifier-quota, requested: pods=1, used: pods=3, limited: pods=3`.
+
+### 4. Безопасность и хранение
+
+Secret в учебном манифесте содержит фиктивное значение. В production секреты следует хранить во внешнем хранилище (Vault, SOPS/kubeseal), а не в Git. `Secret` в Kubernetes по умолчанию кодирует значение в Base64, но не шифрует. PVC использует `reclaimPolicy: Delete`, поэтому удаление PVC удаляет и данные.
