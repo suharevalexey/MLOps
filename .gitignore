@@ -9,6 +9,8 @@ wheels/
 # Virtual environments
 .venv
 .env
+coverage.xml
+htmlcov/
 
 # ML artifacts — track with Git LFS or DVC instead
 *.pth

@@ -57,6 +57,8 @@
 │   └── test_train.py
 ├── .dockerignore
 ├── .env.example
+├── .github/
+│   └── workflows/ci.yml   # GitHub Actions CI
 ├── .dvcignore
 ├── .gitignore
 ├── .python-version
@@ -682,3 +684,35 @@ Invoke-WebRequest http://127.0.0.1:18082/predict -Method Post `
 ### 4. Безопасность и хранение
 
 Secret в учебном манифесте содержит фиктивное значение. В production секреты следует хранить во внешнем хранилище (Vault, SOPS/kubeseal), а не в Git. `Secret` в Kubernetes по умолчанию кодирует значение в Base64, но не шифрует. PVC использует `reclaimPolicy: Delete`, поэтому удаление PVC удаляет и данные.
+
+---
+
+## Домашнее задание №13. CI/CD в GitHub Actions
+
+### 1. Workflow
+
+Файл `.github/workflows/ci.yml` запускается при `push` и `pull_request` в `master`/`develop`, а также вручную через `workflow_dispatch`.
+
+Джобы:
+* **`quality-and-tests`** — `uv sync --locked --group dev`, затем:
+  * `ruff check .`;
+  * `ruff format --check .`;
+  * `ty check`;
+  * `pytest --cov=myproject --cov-report=term --cov-report=xml` с загрузкой `coverage.xml` как artifact;
+* **`docker`** — после успешных тестов проверяет `docker compose config`, собирает serving-образ `Dockerfile.serve` и Flask-пример `examples/flask_app`.
+
+В workflow задан `UV_NO_CACHE=1`, чтобы не занимать диск раннера большим кэшем зависимостей. Матрица содержит Python 3.13: PyTorch 2.15.0 не публикует wheels для Python 3.14, поэтому в `pyproject.toml` проект ограничен `requires-python = ">=3.13,<3.14"`.
+
+Образ `Dockerfile.train` в CI не собирается: Linux-сборка PyTorch содержит CUDA-библиотеки и весит около 13 ГБ; она проверяется локально, а не на GitHub-hosted runner.
+
+### 2. Локальная проверка
+
+```powershell
+uv sync --locked --group dev
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check
+uv run pytest --cov=myproject --cov-report=term-missing
+```
+
+В ходе подготовки CI исправлены старые замечания Ruff/ty: очищен `src/myproject/main.py`, параметр `SyntheticDataset.__getitem__` переименован в соответствии с интерфейсом `Dataset`, а тесты явно сужают тип результата `Trainer.fit`. Локально все проверки проходят, тестовый набор — 21 тест.
