@@ -6,6 +6,7 @@ from myproject.trainer import Trainer
 def main() -> None:
     print("Hello from myproject!")
 
+
 __all__ = [
     "LinearBlock",
     "SimpleClassifier",

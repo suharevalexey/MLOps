@@ -1,17 +1,16 @@
-import math
+"""Small helper functions used by the initial project setup."""
 
 
-def square(number: int) -> int: return number * number
+def square(number: int) -> int:
+    """Return the square of a number."""
+    return number * number
 
 
 def add_numbers(a: int, b: int) -> int:
-    message = 'Hello'
+    """Return the sum of two numbers."""
     return a + b
 
 
 def get_age() -> int:
-    return "twenty"
-
-
-age: int = "20"
-result = add_numbers(10,"5")
+    """Return a sample age."""
+    return 20

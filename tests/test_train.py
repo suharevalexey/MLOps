@@ -15,6 +15,7 @@ def test_dry_run_fast_dev_run() -> None:
     trainer = Trainer(model=model, lr=0.01)
 
     metrics = trainer.fit(loader, epochs=1, fast_dev_run=True)
+    assert isinstance(metrics, dict)
     assert "loss" in metrics
     assert torch.isfinite(torch.tensor(metrics["loss"]))
 
