@@ -19,6 +19,7 @@ def test_full_training_pipeline_e2e() -> None:
     history = trainer.fit(loader, epochs=3)
 
     # 3. Assert
+    assert isinstance(history, list)
     assert len(history) == 3
     assert history[-1]["loss"] < history[0]["loss"]
 

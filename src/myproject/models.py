@@ -12,7 +12,7 @@ class LinearBlock(nn.Module):
         self.linear = nn.Linear(in_features, out_features)
         self.act = nn.ReLU()
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-mutable-override]
         return self.act(self.linear(x))
 
 
@@ -26,5 +26,5 @@ class SimpleClassifier(nn.Module):
         self.block = LinearBlock(in_features=in_features, out_features=hidden_dim)
         self.head = nn.Linear(hidden_dim, num_classes)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-mutable-override]
         return self.head(self.block(x))
