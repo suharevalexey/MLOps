@@ -15,6 +15,8 @@
 │   └── requirements-serve.txt  # Минимальные зависимости serving-образа
 ├── examples/
 │   └── flask_app/         # ДЗ №8: Flask-приложение и Dockerfile
+├── helm/
+│   └── mlops-inference/   # Helm-чарт сервиса inference
 ├── k8s/
 │   ├── kind-config.yaml   # Cluster kind с пробросом NodePort 30080
 │   ├── hw11/              # namespace, Deployment и Service для ДЗ №11
@@ -700,6 +702,7 @@ Secret в учебном манифесте содержит фиктивное 
   * `ty check`;
   * `pytest --cov=myproject --cov-report=term --cov-report=xml` с загрузкой `coverage.xml` как artifact;
 * **`docker`** — после успешных тестов проверяет `docker compose config`, собирает serving-образ `Dockerfile.serve` и Flask-пример `examples/flask_app`.
+* **`helm`** — устанавливает Helm, выполняет `helm lint` и `helm template` для чарта `helm/mlops-inference` с `test-values.yaml`.
 
 В workflow задан `UV_NO_CACHE=1`, чтобы не занимать диск раннера большим кэшем зависимостей. Матрица содержит Python 3.13: PyTorch 2.15.0 не публикует wheels для Python 3.14, поэтому в `pyproject.toml` проект ограничен `requires-python = ">=3.13,<3.14"`.
 
@@ -716,3 +719,69 @@ uv run pytest --cov=myproject --cov-report=term-missing
 ```
 
 В ходе подготовки CI исправлены старые замечания Ruff/ty: очищен `src/myproject/main.py`, параметр `SyntheticDataset.__getitem__` переименован в соответствии с интерфейсом `Dataset`, а тесты явно сужают тип результата `Trainer.fit`. Локально все проверки проходят, тестовый набор — 21 тест.
+
+---
+
+## Домашнее задание №14. Helm
+
+### 1. Структура чарта
+
+Чарт находится в `helm/mlops-inference/`:
+* `Chart.yaml` — метаданные чарта;
+* `values.yaml` — параметры образа, модели, PVC, Service, ресурсов и API-ключа;
+* `test-values.yaml` — пример переопределения для тестового окружения;
+* `templates/deployment.yaml` — Deployment с initContainer `seed-model`, PVC в режиме read-only, ConfigMap и Secret;
+* `templates/service.yaml`, `configmap.yaml`, `secret.yaml`, `pvc.yaml`;
+* `templates/_helpers.tpl` и `NOTES.txt`.
+
+В `values.yaml` заданы:
+* `replicaCount`, основной образ `mlops-inference:base` и образ модели `mlops-inference:v2`;
+* путь к модели, версия модели, размер PVC и StorageClass;
+* `apiKey` и опциональный `existingSecret`;
+* параметры Service, ресурсы основного и init-контейнера.
+
+Deployment содержит checksum-аннотации `checksum/config` и `checksum/secret`: при изменении ConfigMap или Secret меняется pod template, и Helm/Deployment перезапускает Pod с новыми переменными окружения. Это важно, потому что `envFrom` не обновляет уже запущенный контейнер.
+
+### 2. Lint и рендер
+
+```powershell
+helm lint helm/mlops-inference
+helm lint helm/mlops-inference -f helm/mlops-inference/test-values.yaml
+helm template mlops-demo helm/mlops-inference -f helm/mlops-inference/test-values.yaml
+```
+
+`helm lint` проходит без ошибок (единственное информационное замечание — отсутствие иконки).
+
+### 3. Установка, обновление и rollback
+
+```powershell
+helm upgrade --install mlops-demo helm/mlops-inference `
+    -n mlops-helm --create-namespace
+
+kubectl -n mlops-helm rollout status deployment/mlops-demo-mlops-inference
+kubectl -n mlops-helm port-forward svc/mlops-demo-mlops-inference 18080:80
+Invoke-WebRequest http://127.0.0.1:18080/health -UseBasicParsing
+
+# Переопределение values из test-values.yaml
+helm upgrade mlops-demo helm/mlops-inference -n mlops-helm `
+    -f helm/mlops-inference/test-values.yaml
+
+# Изменение количества реплик через --set
+helm upgrade mlops-demo helm/mlops-inference -n mlops-helm `
+    -f helm/mlops-inference/test-values.yaml --set replicaCount=3
+
+helm history mlops-demo -n mlops-helm
+helm rollback mlops-demo -n mlops-helm
+```
+
+Проверено:
+* установка по умолчанию создаёт 2 реплики, ConfigMap с `MODEL_VERSION=helm-v2` и Secret с ключом `change-me`;
+* после `helm upgrade -f test-values.yaml` остаётся 1 реплика, `X-Model-Version` меняется на `helm-test`, старый ключ получает `401`, новый `test-key` — `200`;
+* `--set replicaCount=3` создаёт 3 Pod;
+* `helm rollback` возвращает предыдущую ревизию (в истории видны ревизии 1–5, последняя — `Rollback to 3`).
+
+Для production можно передать `existingSecret` и не создавать Secret из values; для безопасного деплоя уместны флаги `--atomic` и `--cleanup-on-fail`.
+
+### 4. Helm в CI
+
+В `.github/workflows/ci.yml` добавлена джоба `helm`: она устанавливает Helm, выполняет `helm lint` (в том числе с `test-values.yaml`) и `helm template` с проверкой непустого результата.

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mlops-inference.fullname" . }}-models
+  labels:
+    {{- include "mlops-inference.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.model.storage.storageClassName | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.model.storage.size }}
