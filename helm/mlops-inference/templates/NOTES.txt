@@ -1,0 +1,10 @@
+Release {{ .Release.Name }} установлен в namespace {{ .Release.Namespace }}.
+
+Проверить Pod:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+Пробросить порт:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mlops-inference.fullname" . }} 18080:{{ .Values.service.port }}
+
+Проверить API:
+  Invoke-WebRequest http://127.0.0.1:18080/health -UseBasicParsing

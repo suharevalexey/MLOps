@@ -82,3 +82,28 @@ jobs:
 
       - name: Build Flask example image
         run: docker build -t myproject-flask:ci examples/flask_app
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.22.2
+
+      - name: Lint chart
+        run: helm lint helm/mlops-inference
+
+      - name: Lint chart with test values
+        run: helm lint helm/mlops-inference -f helm/mlops-inference/test-values.yaml
+
+      - name: Render chart
+        run: helm template mlops-demo helm/mlops-inference -f helm/mlops-inference/test-values.yaml > rendered-chart.yaml
+
+      - name: Verify rendered output
+        run: test -s rendered-chart.yaml

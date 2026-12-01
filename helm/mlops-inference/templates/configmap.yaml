@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mlops-inference.fullname" . }}-config
+  labels:
+    {{- include "mlops-inference.labels" . | nindent 4 }}
+data:
+  MODEL_PATH: {{ .Values.model.path | quote }}
+  MODEL_METADATA_PATH: {{ .Values.model.metadataPath | quote }}
+  MODEL_VERSION: {{ .Values.model.version | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
