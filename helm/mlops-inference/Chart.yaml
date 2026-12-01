@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mlops-inference
+description: Helm chart for the ONNX classifier inference service
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

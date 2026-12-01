@@ -1,0 +1,6 @@
+replicaCount: 1
+
+model:
+  version: helm-test
+
+apiKey: test-key
