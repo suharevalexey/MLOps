@@ -10,6 +10,8 @@
 ├── .dvc/                  # Конфигурация и метаданные DVC
 ├── data/                  # Данные (хранятся в DVC, игнорируются Git)
 │   └── raw_data.csv
+├── airflow/
+│   └── dags/              # ДЗ №15: ETL, retry и schedule DAGs
 ├── docker/
 │   ├── requirements-mlflow.txt
 │   └── requirements-serve.txt  # Минимальные зависимости serving-образа
@@ -50,12 +52,14 @@
 │   ├── conftest.py
 │   ├── test_block.py
 │   ├── test_container_train.py
+│   ├── test_data_pipeline.py
 │   ├── test_dataloader.py
 │   ├── test_e2e.py
 │   ├── test_model.py
 │   ├── test_onnx_export.py
 │   ├── test_registry.py
 │   ├── test_serve.py
+│   ├── test_training_pipeline.py
 │   └── test_train.py
 ├── .dockerignore
 ├── .env.example
@@ -69,6 +73,7 @@
 ├── Dockerfile.mlflow      # MLflow Tracking Server
 ├── compose.yaml           # MLflow + обучение + inference
 ├── compose.dev.yaml       # Overlay с autoreload для inference
+├── compose.airflow.yaml   # Apache Airflow standalone
 ├── params.yaml            # Параметры данных, модели, обучения и профилирования
 ├── dvc.yaml               # Описание стадий пайплайна DVC
 ├── dvc.lock               # Зафиксированные контрольные суммы артефактов DVC
@@ -701,7 +706,7 @@ Secret в учебном манифесте содержит фиктивное 
   * `ruff format --check .`;
   * `ty check`;
   * `pytest --cov=myproject --cov-report=term --cov-report=xml` с загрузкой `coverage.xml` как artifact;
-* **`docker`** — после успешных тестов проверяет `docker compose config`, собирает serving-образ `Dockerfile.serve` и Flask-пример `examples/flask_app`.
+* **`docker`** — после успешных тестов проверяет `docker compose config` и `docker compose -f compose.airflow.yaml config`, собирает serving-образ `Dockerfile.serve` и Flask-пример `examples/flask_app`.
 * **`helm`** — устанавливает Helm, выполняет `helm lint` и `helm template` для чарта `helm/mlops-inference` с `test-values.yaml`.
 
 В workflow задан `UV_NO_CACHE=1`, чтобы не занимать диск раннера большим кэшем зависимостей. Матрица содержит Python 3.13: PyTorch 2.15.0 не публикует wheels для Python 3.14, поэтому в `pyproject.toml` проект ограничен `requires-python = ">=3.13,<3.14"`.
@@ -785,3 +790,54 @@ helm rollback mlops-demo -n mlops-helm
 ### 4. Helm в CI
 
 В `.github/workflows/ci.yml` добавлена джоба `helm`: она устанавливает Helm, выполняет `helm lint` (в том числе с `test-values.yaml`) и `helm template` с проверкой непустого результата.
+
+---
+
+## Домашнее задание №15. Apache Airflow
+
+### 1. Поднятие Airflow
+
+`compose.airflow.yaml` запускает один standalone-контейнер `apache/airflow:2.11.0` с портом `8080` и volume `airflow-data`. Перед запуском `airflow standalone` контейнер:
+* выполняет `airflow db migrate`;
+* создаёт администратора из переменных `AIRFLOW_ADMIN_USERNAME`, `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_ADMIN_EMAIL` (по умолчанию `admin` / `admin` / `admin@example.com`);
+* при повторном запуске сбрасывает пароль администратора;
+* включает basic-auth для REST API (`AIRFLOW__API__AUTH_BACKENDS`).
+
+```powershell
+docker compose -f compose.airflow.yaml up -d
+docker compose -f compose.airflow.yaml logs airflow
+```
+
+UI доступен на `http://localhost:8080`, логин по умолчанию — `admin` / `admin`. Пароль следует изменить через `.env` (файл игнорируется Git).
+
+### 2. DAGs
+
+В `airflow/dags/`:
+* **`etl_demo.py`** — TaskFlow-пайплайн `extract → transform → load`, передача данных через XCom, чтение Variable `mlops_result_prefix` (с default `result`);
+* **`retry_demo.py`** — задача `flaky_task` намеренно падает на первой попытке (`try_number == 1`), после чего scheduler делает retry с задержкой 10 секунд; downstream-задача получает результат только после успеха;
+* **`schedule_demo.py`** — ежедневный DAG с `catchup=True` и `max_active_runs=1`, демонстрирующий backfill и использование логической даты `ds`.
+
+### 3. Проверка
+
+```powershell
+docker compose -f compose.airflow.yaml exec airflow airflow dags list
+docker compose -f compose.airflow.yaml exec airflow airflow dags list-import-errors
+docker compose -f compose.airflow.yaml exec airflow airflow dags unpause retry_demo
+docker compose -f compose.airflow.yaml exec airflow airflow dags trigger retry_demo
+docker compose -f compose.airflow.yaml exec airflow airflow dags list-runs -d retry_demo
+```
+
+Проверено:
+* все три DAG загружаются без import errors;
+* `etl_demo` успешно выполняется, а после `airflow variables set mlops_result_prefix test` в логе задачи `load` появляется `test: 55`;
+* `retry_demo`: `flaky_task` завершилась со `try_number = 2` и состоянием `success`, downstream-задача тоже успешна;
+* после `unpause schedule_demo` scheduler выполнил backfill за `2026-12-14` и `2026-12-15` (оба run успешны);
+* `curl.exe -u admin:admin http://127.0.0.1:8080/api/v1/dags` возвращает `200`.
+
+В веб-интерфейсе доступны Graph/Grid/Logs выбранного DAG, а также разделы **Admin → Variables** и **Admin → Connections**. Variable можно создать командой:
+
+```powershell
+docker compose -f compose.airflow.yaml exec airflow airflow variables set mlops_result_prefix test
+```
+
+Для production Connections/Variables используются для хранения путей, порогов и секретов, а тяжёлые вычисления делегируются Docker/Kubernetes; локальный standalone с SQLite предназначен только для учебной практики. Перед повтором тестов можно очистить состояние командой `docker compose -f compose.airflow.yaml down -v`.
