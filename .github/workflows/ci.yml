@@ -77,6 +77,9 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config
 
+      - name: Validate Airflow Compose configuration
+        run: docker compose -f compose.airflow.yaml config
+
       - name: Build serving image
         run: docker build -f Dockerfile.serve -t myproject-serve:ci .
 
