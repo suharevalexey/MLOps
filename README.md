@@ -317,7 +317,7 @@ uv run python -m myproject.profile
 uv run python -m myproject.profile --debug --steps 5
 ```
 
-Сводка профилирования сохраняется в `output/profile/summary.json`. Для лучшей модели получено: `ms_per_active_step ≈ 1.37`, `peak_rss_mb ≈ 282`, `max_gradient_norm ≈ 5.12`, `non_finite_gradients = false`.
+Сводка профилирования сохраняется в `output/profile/summary.json`. Для лучшей модели получено: `ms_per_active_step ≈ 1.4–2.4` (зависит от запуска), `peak_rss_mb ≈ 282`, `max_gradient_norm ≈ 5.12`, `non_finite_gradients = false`.
 
 ### 5. Воспроизведение
 
