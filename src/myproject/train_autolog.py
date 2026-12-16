@@ -1,7 +1,5 @@
 """Training script with MLflow PyTorch autologging."""
 
-import sys
-
 import mlflow
 import mlflow.pytorch
 import pytorch_lightning as pl
@@ -10,11 +8,10 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 
 from myproject.dataset import SyntheticDataset
+from myproject.mlflow_utils import configure_console_encoding
 from myproject.models import SimpleClassifier
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")  # ty: ignore[unresolved-attribute]
-    sys.stderr.reconfigure(encoding="utf-8")  # ty: ignore[unresolved-attribute]
+configure_console_encoding()
 
 
 class LightningClassifier(pl.LightningModule):

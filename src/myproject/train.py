@@ -1,20 +1,17 @@
 """Training script with MLflow tracking."""
 
 import os
-import sys
 
 import mlflow
 import mlflow.pytorch
 import torch
 
 from myproject.dataset import SyntheticDataset, create_dataloader
+from myproject.mlflow_utils import configure_console_encoding
 from myproject.models import SimpleClassifier
 from myproject.trainer import Trainer
 
-# Фикс кодировки для эмодзи MLflow на Windows
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")  # ty: ignore[unresolved-attribute]
-    sys.stderr.reconfigure(encoding="utf-8")  # ty: ignore[unresolved-attribute]
+configure_console_encoding()
 
 
 def run_training(
