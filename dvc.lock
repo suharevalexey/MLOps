@@ -99,8 +99,8 @@ stages:
       size: 2955
     - path: src/myproject/models.py
       hash: md5
-      md5: 84824abf72eb6c3c2a3e3e88dda02444
-      size: 946
+      md5: d454040a6951ec4b48b681f316c35fe8
+      size: 1028
     - path: src/myproject/trainer.py
       hash: md5
       md5: 8de702ec888f207f7e242cdbc66c6747
@@ -161,8 +161,8 @@ stages:
       size: 1830
     - path: src/myproject/models.py
       hash: md5
-      md5: 84824abf72eb6c3c2a3e3e88dda02444
-      size: 946
+      md5: d454040a6951ec4b48b681f316c35fe8
+      size: 1028
     - path: src/myproject/trainer.py
       hash: md5
       md5: 8de702ec888f207f7e242cdbc66c6747
@@ -218,8 +218,8 @@ stages:
       size: 1515
     - path: src/myproject/models.py
       hash: md5
-      md5: 84824abf72eb6c3c2a3e3e88dda02444
-      size: 946
+      md5: d454040a6951ec4b48b681f316c35fe8
+      size: 1028
     - path: src/myproject/profile.py
       hash: md5
       md5: 0ca5d57dc113f27e7ad41cb7b194d2d7
@@ -249,12 +249,12 @@ stages:
     outs:
     - path: output/profile/summary.json
       hash: md5
-      md5: 30501cde87917fa3dcb40c25406083fa
+      md5: 3d8689169aa12903e92dc403e3eda770
       size: 1377
     - path: output/profile/trace.json
       hash: md5
-      md5: fc77cfc040f9fca109360b8782324774
-      size: 423880
+      md5: e7de63a4461a448ee4d9b78b8e0ab7f4
+      size: 422776
   export:
     cmd: uv run python -m myproject.onnx_export
     deps:
@@ -272,12 +272,12 @@ stages:
       size: 530
     - path: src/myproject/models.py
       hash: md5
-      md5: 84824abf72eb6c3c2a3e3e88dda02444
-      size: 946
+      md5: d454040a6951ec4b48b681f316c35fe8
+      size: 1028
     - path: src/myproject/onnx_export.py
       hash: md5
-      md5: e219ecfaf4f75cfc2113cbd5dfc397ec
-      size: 7019
+      md5: eeeadf6bd67412d7cc9b7f33604c721c
+      size: 7226
     params:
       params.yaml:
         model:
